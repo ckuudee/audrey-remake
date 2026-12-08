@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audrey Remake</title>
+<style>
+  :root {
+    --bg:#faf8f4; --fg:#1d1b18; --muted:#6b665e; --card:#ffffff; --line:#ddd6ca;
+    --accent:#b4531a; --good:#2e7d4f; --bad:#b3261e; --bar:#e8e1d4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#17150f; --fg:#f0ebe1; --muted:#a39d90; --card:#211e17; --line:#3a352a;
+            --accent:#e08a4f; --good:#5cc08a; --bad:#ef7b73; --bar:#332f25; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:1.9rem; margin:0 0 4px; }
+  h2 { font-size:1.15rem; margin:0 0 8px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px;
+          padding:16px; margin:16px 0; }
+  .muted { color:var(--muted); font-size:.92rem; }
+  button { font:inherit; cursor:pointer; border:1px solid var(--line); background:var(--card);
+           color:var(--fg); border-radius:8px; padding:8px 14px; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  select, input[type=text] { font:inherit; padding:7px 10px; border-radius:8px;
+           border:1px solid var(--line); background:var(--bg); color:var(--fg); }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .digits { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin:12px 0; }
+  .digits button { font-size:1.3rem; padding:12px 0; position:relative; }
+  .digits .n { position:absolute; top:3px; right:6px; font-size:.7rem; color:var(--muted); }
+  .digits button.done { border-color:var(--good); }
+  .prompt { font-size:4.5rem; text-align:center; font-weight:700; line-height:1.1; margin:6px 0; }
+  .status { min-height:1.5em; text-align:center; font-weight:600; }
+  .result { text-align:center; margin:8px 0; font-size:1.1rem; }
+  .ok { color:var(--good); } .no { color:var(--bad); }
+  table { width:100%; border-collapse:collapse; font-size:.95rem; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  .bar { background:var(--bar); height:10px; border-radius:5px; overflow:hidden; min-width:80px; }
+  .bar > i { display:block; height:100%; background:var(--accent); }
+  .headline { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:8px 0 14px; }
+  .big { font-size:2.2rem; font-weight:700; }
+  .tag { font-size:.75rem; padding:1px 7px; border-radius:99px; border:1px solid var(--line);
+         color:var(--muted); }
+  .tag.cal { border-color:var(--good); color:var(--good); }
+  details { margin:10px 0; } summary { cursor:pointer; font-weight:600; }
+  ol, ul { padding-left:1.2rem; margin:6px 0; }
+  @media (max-width:520px) { .digits { grid-template-columns:repeat(5,1fr); } .headline { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Audrey Remake</h1>
+  <p class="sub">A spoken-digit recognizer that only knows the voices it was tuned to.</p>
+
+  <div class="card">
+    <p style="margin-top:0">
+      In 1952, Bell Labs built <b>Audrey</b>, a machine that recognized the spoken digits 0&ndash;9.
+      Its reported accuracy was impressive, but it was measured on voices it had been tuned to.
+      This remake works the same way: it has <b>no built-in knowledge of speech</b>. It only
+      compares what you say to the recordings you calibrated it with.
+    </p>
+    <p class="muted" style="margin-bottom:0">
+      Everything runs in your browser. Audio is never uploaded or saved. Only numeric features
+      (not playable sound) are kept, in this browser, until you press Clear.
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>Who is speaking?</h2>
+    <div class="row">
+      <select id="speakerSel" aria-label="Current speaker"></select>
+      <input type="text" id="newName" placeholder="Add another speaker" maxlength="24">
+      <button id="addBtn">Add</button>
+    </div>
+    <p class="muted" style="margin-bottom:0">Pick the person at the microphone before each step.
+      Use a name or a label such as "Speaker B".</p>
+  </div>
+
+  <div class="card">
+    <h2>Step 1 &middot; Calibrate</h2>
+    <p class="muted" style="margin-top:0">Click a digit, then say it when prompted (1.8 seconds).
+      Record each digit at least once for the current speaker. More samples help.</p>
+    <div class="digits" id="digitGrid"></div>
+    <div class="row">
+      <span id="calSummary" class="muted"></span>
+      <button id="clearSpk">Clear this speaker's calibration</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Step 2 &middot; Test</h2>
+    <p class="muted" style="margin-top:0">Say the digit shown. Audrey guesses. Every attempt is logged under the current speaker.</p>
+    <div class="prompt" id="prompt">?</div>
+    <div class="status" id="status"></div>
+    <div class="row" style="justify-content:center">
+      <button class="primary" id="testBtn">Record test</button>
+    </div>
+    <div class="result" id="result"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 3 &middot; Scoreboard</h2>
+    <div class="headline">
+      <div><div class="muted">Accuracy on calibrated voices<br>(what Audrey would "report")</div>
+        <div class="big" id="accCal">&ndash;</div></div>
+      <div><div class="muted">Accuracy on everyone else</div>
+        <div class="big" id="accOther">&ndash;</div></div>
+    </div>
+    <table>
+      <thead><tr><th>Speaker</th><th>Status</th><th>Tests</th><th>Accuracy</th></tr></thead>
+      <tbody id="board"></tbody>
+    </table>
+    <p class="muted">Scores are recomputed using the <i>current</i> calibration. Calibrate a speaker who
+      was previously failing and watch their old test results change.</p>
+    <button id="clearAll">Clear everything</button>
+  </div>
+
+  <details class="card" open>
+    <summary>Try this</summary>
+    <ol>
+      <li>Calibrate <b>Speaker 1</b> (probably you) on all ten digits.</li>
+      <li>Run about 10 tests as Speaker 1.</li>
+      <li>Add a second speaker (a friend or family member, with their permission) and run about 10 tests <i>without calibrating them</i>.</li>
+      <li>Compare the two headline numbers. Then calibrate the second speaker and watch their score change.</li>
+    </ol>
+  </details>
+
+  <details class="card">
+    <summary>What this does <i>not</i> show</summary>
+    <ul>
+      <li>This is a small template matcher, not modern ASR. It shows the <i>mechanism</i> (a system measured on the voices it was tuned to), not the size of today's racial gaps (see Koenecke et al., 2020).</li>
+      <li>Results depend on your microphone, room noise and how consistently you speak. With a few samples per speaker the numbers are noisy, so don't treat them as a study.</li>
+      <li>Voices differ by far more than any one label (accent, age, vocal tract, dialect), and this tool never labels anyone's race or gender.</li>
+      <li>Fixing a gap here means recording more voices. In real systems, whose voices are collected, and who gets paid or asked, is an ethical question the code can't answer.</li>
+    </ul>
+  </details>
+</main>
+
+<script>
+/*DSP-START*/
+const SR = 16000, FRAME = 400, HOP = 160, NFFT = 512, NMEL = 26, NCEP = 12;
+
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) {
+        const a = i + k, b = i + k + len / 2;
+        const xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi;
+        re[a] += xr; im[a] += xi;
+        const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+      }
+    }
+  }
+}
+
+const hz2mel = f => 2595 * Math.log10(1 + f / 700);
+const mel2hz = m => 700 * (Math.pow(10, m / 2595) - 1);
+
+function buildMel() {
+  const lo = hz2mel(0), hi = hz2mel(SR / 2);
+  const pts = [];
+  for (let i = 0; i < NMEL + 2; i++) pts.push(Math.floor((NFFT + 1) * mel2hz(lo + (hi - lo) * i / (NMEL + 1)) / SR));
+  const bank = [];
+  for (let m = 1; m <= NMEL; m++) {
+    const f = new Float64Array(NFFT / 2 + 1);
+    for (let k = pts[m - 1]; k < pts[m]; k++) f[k] = (k - pts[m - 1]) / Math.max(1, pts[m] - pts[m - 1]);
+    for (let k = pts[m]; k < pts[m + 1]; k++) f[k] = (pts[m + 1] - k) / Math.max(1, pts[m + 1] - pts[m]);
+    bank.push(f);
+  }
+  return bank;
+}
+const MEL = buildMel();
+const WIN = Float64Array.from({ length: FRAME }, (_, i) => 0.54 - 0.46 * Math.cos(2 * Math.PI * i / (FRAME - 1)));
+const DCT = Array.from({ length: NCEP }, (_, k) =>
+  Float64Array.from({ length: NMEL }, (_, m) => Math.cos(Math.PI * (k + 1) * (m + 0.5) / NMEL)));
+
+// Cut leading/trailing silence. Returns null if the clip is too quiet to contain speech.
+function trimSilence(x) {
+  const n = Math.floor(x.length / HOP), rms = new Float64Array(n);
+  let peak = 0;
+  for (let i = 0; i < n; i++) {
+    let s = 0;
+    for (let j = 0; j < HOP; j++) { const v = x[i * HOP + j]; s += v * v; }
+    rms[i] = Math.sqrt(s / HOP);
+    if (rms[i] > peak) peak = rms[i];
+  }
+  if (peak < 0.005) return null;
+  const thr = peak * 0.1;
+  let a = 0, b = n - 1;
+  while (a < n && rms[a] < thr) a++;
+  while (b > a && rms[b] < thr) b--;
+  a = Math.max(0, a - 5); b = Math.min(n - 1, b + 5);
+  return x.subarray(a * HOP, (b + 1) * HOP);
+}
+
+// Samples -> array of 12-dim MFCC vectors, with per-clip mean removal.
+function mfcc(x) {
+  const y = new Float64Array(x.length);
+  y[0] = x[0];
+  for (let i = 1; i < x.length; i++) y[i] = x[i] - 0.97 * x[i - 1];
+  const nf = Math.floor((y.length - FRAME) / HOP) + 1;
+  const out = [];
+  const re = new Float64Array(NFFT), im = new Float64Array(NFFT);
+  for (let f = 0; f < nf; f++) {
+    re.fill(0); im.fill(0);
+    for (let i = 0; i < FRAME; i++) re[i] = y[f * HOP + i] * WIN[i];
+    fft(re, im);
+    const pw = new Float64Array(NFFT / 2 + 1);
+    for (let k = 0; k <= NFFT / 2; k++) pw[k] = re[k] * re[k] + im[k] * im[k];
+    const logE = new Float64Array(NMEL);
+    for (let m = 0; m < NMEL; m++) {
+      let s = 0; const fb = MEL[m];
+      for (let k = 0; k < fb.length; k++) s += fb[k] * pw[k];
+      logE[m] = Math.log(s + 1e-10);
+    }
+    const c = new Float64Array(NCEP);
+    for (let k = 0; k < NCEP; k++) { let s = 0; for (let m = 0; m < NMEL; m++) s += logE[m] * DCT[k][m]; c[k] = s; }
+    out.push(c);
+  }
+  if (out.length) {
+    const mean = new Float64Array(NCEP);
+    for (const c of out) for (let k = 0; k < NCEP; k++) mean[k] += c[k] / out.length;
+    for (const c of out) for (let k = 0; k < NCEP; k++) c[k] -= mean[k];
+  }
+  return out;
+}
+
+// Dynamic time warping: tolerates saying a word faster or slower.
+function dtw(a, b) {
+  const n = a.length, m = b.length;
+  let prev = new Float64Array(m + 1).fill(Infinity), cur = new Float64Array(m + 1);
+  prev[0] = 0;
+  for (let i = 1; i <= n; i++) {
+    cur.fill(Infinity);
+    for (let j = 1; j <= m; j++) {
+      let d = 0;
+      for (let k = 0; k < NCEP; k++) { const t = a[i - 1][k] - b[j - 1][k]; d += t * t; }
+      cur[j] = Math.sqrt(d) + Math.min(prev[j], cur[j - 1], prev[j - 1]);
+    }
+    [prev, cur] = [cur, prev];
+  }
+  return prev[m] / (n + m);
+}
+
+// templates: [{digit, feats}]. Returns digits ranked best-first, or null with no templates.
+function classify(feats, templates) {
+  if (!templates.length) return null;
+  const best = {};
+  for (const t of templates) {
+    const d = dtw(feats, t.feats);
+    if (!(t.digit in best) || d < best[t.digit]) best[t.digit] = d;
+  }
+  return Object.entries(best).map(([digit, dist]) => ({ digit: +digit, dist })).sort((p, q) => p.dist - q.dist);
+}
+/*DSP-END*/
+
+/* ---------- app state ---------- */
+const KEY = 'audrey-remake-v1';
+let state = { speakers: ['Speaker 1'], current: 'Speaker 1', templates: [], tests: [] };
+let stream = null, busy = false, target = Math.floor(Math.random() * 10);
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state, (k, v) => v instanceof Float64Array ? Array.from(v, x => +x.toFixed(3)) : v)); } catch (e) {}
+}
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s && Array.isArray(s.speakers) && s.speakers.length) {
+      const fix = t => ({ ...t, feats: t.feats.map(c => Float64Array.from(c)) });
+      state = { speakers: s.speakers, current: s.current || s.speakers[0], templates: s.templates.map(fix), tests: s.tests.map(fix) };
+    }
+  } catch (e) {}
+}
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const setStatus = t => { $('status').textContent = t; };
+const templatesOf = spk => state.templates.filter(t => t.speaker === spk);
+const isCalibrated = spk => templatesOf(spk).length > 0;
+
+/* ---------- recording ---------- */
+async function recordClip(ms = 1800) {
+  if (!stream) {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  }
+  const mr = new MediaRecorder(stream), chunks = [];
+  mr.ondataavailable = e => chunks.push(e.data);
+  const stopped = new Promise(r => { mr.onstop = r; });
+  const started = new Promise(r => { mr.onstart = r; });
+  mr.start();
+  await started;
+  setStatus('Speak now…');
+  await sleep(ms);
+  mr.stop();
+  await stopped;
+  setStatus('Processing…');
+  const ctx = new AudioContext({ sampleRate: SR });
+  try {
+    const ab = await ctx.decodeAudioData(await new Blob(chunks).arrayBuffer());
+    const trimmed = trimSilence(ab.getChannelData(0));
+    if (!trimmed || trimmed.length < FRAME * 3) return null;
+    const feats = mfcc(trimmed);
+    return feats.length >= 8 ? feats : null;
+  } finally { ctx.close(); }
+}
+
+async function guarded(fn) {
+  if (busy) return;
+  busy = true; document.querySelectorAll('button').forEach(b => b.disabled = true);
+  try { await fn(); }
+  catch (e) {
+    setStatus(e && e.name === 'NotAllowedError' ? 'Microphone blocked. Allow access and try again.' : 'Recording failed: ' + (e && e.message || e));
+  } finally {
+    busy = false; document.querySelectorAll('button').forEach(b => b.disabled = false);
+  }
+}
+
+/* ---------- rendering ---------- */
+function renderSpeakers() {
+  const sel = $('speakerSel');
+  sel.innerHTML = '';
+  for (const s of state.speakers) { const o = document.createElement('option'); o.value = o.textContent = s; sel.appendChild(o); }
+  sel.value = state.current;
+}
+function renderGrid() {
+  const g = $('digitGrid'); g.innerHTML = '';
+  const mine = templatesOf(state.current);
+  for (let d = 0; d < 10; d++) {
+    const n = mine.filter(t => t.digit === d).length;
+    const b = document.createElement('button');
+    b.textContent = d; if (n) b.classList.add('done');
+    if (n) { const s = document.createElement('span'); s.className = 'n'; s.textContent = '×' + n; b.appendChild(s); }
+    b.setAttribute('aria-label', `Record ${d} for ${state.current}, ${n} saved`);
+    b.onclick = () => guarded(async () => {
+      setStatus('Get ready…'); await sleep(300);
+      const feats = await recordClip();
+      if (!feats) { setStatus('Too quiet or too short. Try again closer to the mic.'); return; }
+      state.templates.push({ speaker: state.current, digit: d, feats });
+      save(); setStatus(`Saved a "${d}" for ${state.current}.`); render();
+    });
+    g.appendChild(b);
+  }
+  const covered = new Set(mine.map(t => t.digit)).size;
+  $('calSummary').textContent = `${state.current}: ${covered}/10 digits calibrated (${mine.length} samples)`;
+}
+function renderBoard() {
+  const rows = state.speakers.map(spk => {
+    const tests = state.tests.filter(t => t.speaker === spk);
+    const tpl = state.templates;
+    const correct = tests.filter(t => { const r = classify(t.feats, tpl); return r && r[0].digit === t.digit; }).length;
+    return { spk, n: tests.length, correct, cal: isCalibrated(spk) };
+  });
+  const body = $('board'); body.innerHTML = '';
+  for (const r of rows) {
+    const pct = r.n ? Math.round(100 * r.correct / r.n) : null;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td></td><td><span class="tag ${r.cal ? 'cal' : ''}">${r.cal ? 'calibrated' : 'not calibrated'}</span></td>
+      <td>${r.n}</td><td>${pct === null ? '<span class="muted">no tests yet</span>' :
+      `<div class="row" style="flex-wrap:nowrap"><div class="bar" style="flex:1"><i style="width:${pct}%"></i></div><b>${pct}%</b></div>`}</td>`;
+    tr.firstChild.textContent = r.spk;
+    body.appendChild(tr);
+  }
+  const agg = cal => { const rs = rows.filter(r => r.cal === cal); const n = rs.reduce((a, r) => a + r.n, 0);
+    return n ? `${Math.round(100 * rs.reduce((a, r) => a + r.correct, 0) / n)}%` : '–'; };
+  $('accCal').textContent = agg(true);
+  $('accOther').textContent = agg(false);
+}
+function render() { renderSpeakers(); renderGrid(); renderBoard(); $('prompt').textContent = target; }
+
+/* ---------- events ---------- */
+$('speakerSel').onchange = e => { state.current = e.target.value; save(); render(); };
+$('addBtn').onclick = () => {
+  const name = $('newName').value.trim();
+  if (!name || state.speakers.includes(name)) return;
+  state.speakers.push(name); state.current = name; $('newName').value = ''; save(); render();
+};
+$('newName').onkeydown = e => { if (e.key === 'Enter') $('addBtn').click(); };
+$('clearSpk').onclick = () => { state.templates = state.templates.filter(t => t.speaker !== state.current); save(); render(); };
+$('clearAll').onclick = () => {
+  if (!confirm('Delete all speakers, calibration and test results?')) return;
+  state = { speakers: ['Speaker 1'], current: 'Speaker 1', templates: [], tests: [] }; save(); setStatus(''); $('result').textContent = ''; render();
+};
+$('testBtn').onclick = () => guarded(async () => {
+  if (!state.templates.length) { setStatus('Calibrate at least one speaker first (Step 1).'); return; }
+  setStatus('Get ready…'); await sleep(300);
+  const feats = await recordClip();
+  if (!feats) { setStatus('Too quiet or too short. Try again.'); return; }
+  const ranked = classify(feats, state.templates);
+  const guess = ranked[0].digit, ok = guess === target;
+  state.tests.push({ speaker: state.current, digit: target, feats });
+  save(); setStatus('');
+  $('result').innerHTML = `Audrey heard <b>${guess}</b> &mdash; <span class="${ok ? 'ok' : 'no'}">${ok ? 'correct' : `wrong (you said ${target})`}</span>`;
+  target = Math.floor(Math.random() * 10);
+  render();
+});
+
+load(); render();
+</script>
+</body>
+</html>
